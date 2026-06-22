@@ -1,279 +1,149 @@
 import { useMemo, useState } from 'react';
-import { Download, Package, Layers, Check } from 'lucide-react';
-
-const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
-const DAY_NAMES = { mon: '月曜日', tue: '火曜日', wed: '水曜日', thu: '木曜日', fri: '金曜日', sat: '土曜日', sun: '日曜日' };
-const DAY_SHORT = { mon: '月', tue: '火', wed: '水', thu: '木', fri: '金', sat: '土', sun: '日' };
-
-const CAT_ORDER = ['meat_fish', 'vegetable', 'seasoning', 'pantry', 'other'];
-const CAT_LABEL = { meat_fish: '🥩 肉・魚', vegetable: '🥦 野菜', seasoning: '🧂 調味料', pantry: '🏪 乾物・缶詰', other: '📦 その他' };
-
-const scaleAmount = (amountStr, multi) => {
-  if (!amountStr) return amountStr;
-  if (['適量', '少々', '適宜', 'お好み'].includes(amountStr)) return amountStr;
-  const fracMatch = amountStr.match(/(\d+)\/(\d+)/);
-  if (fracMatch) {
-    const val = (parseInt(fracMatch[1]) / parseInt(fracMatch[2])) * multi;
-    const str = Number.isInteger(val) ? val : val.toFixed(1).replace(/\.0$/, '');
-    return amountStr.replace(/(\d+)\/(\d+)/, str);
-  }
-  return amountStr.replace(/([\d.]+)/g, (m) => {
-    const val = parseFloat(m) * multi;
-    return Number.isInteger(val) ? val : val.toFixed(1).replace(/\.0$/, '');
-  });
-};
+import { Copy, Check } from 'lucide-react';
+import {
+  DAYS, DAY_LABELS, DAY_SHORT,
+  ING_CAT_ORDER, ingCatMeta,
+  catMeta, scaleAmount, ingKey,
+} from '../lib/meal';
 
 export default function ShoppingListTab({ menu, servings, checkedIngredients, setCheckedIngredients }) {
-  const [viewMode, setViewMode] = useState('day'); // 'day' | 'category'
-  const multiplier = servings / 2;
+  const [mode, setMode] = useState('day'); // 'day' | 'category'
 
-  // Build per-day items
-  const ingredientsByDay = useMemo(() => {
+  // 曜日ごとの材料（人数でスケール）
+  const byDay = useMemo(() => {
     const result = {};
     DAYS.forEach(day => {
       const r = menu[day];
       if (!r) return;
       result[day] = r.ingredients.map(ing => ({
         name: ing.name,
-        amount: scaleAmount(ing.amount, multiplier),
+        amount: scaleAmount(ing.amount, servings),
         category: ing.category || 'other',
-        recipeName: r.name
+        day,
       }));
     });
     return result;
-  }, [menu, multiplier]);
+  }, [menu, servings]);
 
-  // Build aggregated by category
   const byCategory = useMemo(() => {
-    const catMap = {};
+    const map = {};
     DAYS.forEach(day => {
-      (ingredientsByDay[day] || []).forEach(ing => {
-        const cat = ing.category || 'other';
-        if (!catMap[cat]) catMap[cat] = [];
-        catMap[cat].push({ ...ing, day });
+      (byDay[day] || []).forEach(ing => {
+        const c = ing.category || 'other';
+        (map[c] ||= []).push(ing);
       });
     });
-    return catMap;
-  }, [ingredientsByDay]);
+    return map;
+  }, [byDay]);
 
   const activeDays = DAYS.filter(d => menu[d]);
-  const totalItems = activeDays.reduce((s, d) => s + (ingredientsByDay[d]?.length || 0), 0);
+  const totalItems = activeDays.reduce((s, d) => s + (byDay[d]?.length || 0), 0);
   const checkedCount = Object.values(checkedIngredients).filter(Boolean).length;
 
+  const toggle = (key) =>
+    setCheckedIngredients(prev => ({ ...prev, [key]: !prev[key] }));
+
   const handleCopy = () => {
-    let text = `=== 外園家 買い物リスト (${servings}人前) ===\n\n`;
+    let text = `🛒 外園家 買い物リスト（${servings}人前）\n\n`;
     activeDays.forEach(day => {
-      const r = menu[day];
-      text += `■ ${DAY_NAMES[day]} (${r.name})\n`;
-      (ingredientsByDay[day] || []).forEach(ing => {
-        const key = `${day}_${ing.name}`.replace(/\s+/g, '_');
-        text += `  [${checkedIngredients[key] ? '✓' : ' '}] ${ing.name}: ${ing.amount}\n`;
+      text += `■ ${DAY_LABELS[day]}：${menu[day].name}\n`;
+      (byDay[day] || []).forEach(ing => {
+        const done = checkedIngredients[ingKey(day, ing.name)];
+        text += `  ${done ? '☑' : '☐'} ${ing.name}  ${ing.amount}\n`;
       });
       text += '\n';
     });
-    navigator.clipboard.writeText(text).then(() => alert('コピーしました！'));
+    navigator.clipboard.writeText(text).then(() => alert('買い物リストをコピーしました！'));
   };
 
-  const clearChecked = () => setCheckedIngredients({});
+  if (activeDays.length === 0) {
+    return (
+      <div className="empty-state">
+        <div className="big">🛒</div>
+        <div className="ttl">買うものがありません</div>
+        <div className="desc">「今週の献立」で料理を決めると、材料を自動でまとめます</div>
+      </div>
+    );
+  }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-      {/* Subheader */}
-      <div style={{
-        height: '42px',
-        background: 'var(--bg-surface)',
-        borderBottom: '1px solid var(--border-color)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        padding: '0 16px',
-        flexShrink: 0,
-        gap: '10px'
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <Package size={14} color="var(--color-orange)" />
-          <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
-            買い物リスト.json
-          </span>
-          <span className="badge badge-info">{checkedCount}/{totalItems} 完了</span>
+    <div>
+      {/* 操作バー */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14, flexWrap: 'wrap' }}>
+        <div className="segment">
+          <button className={mode === 'day' ? 'on' : ''} onClick={() => setMode('day')}>曜日ごと</button>
+          <button className={mode === 'category' ? 'on' : ''} onClick={() => setMode('category')}>種類ごと</button>
         </div>
-        <div style={{ display: 'flex', gap: '6px' }}>
-          <button
-            className={`btn btn-xs ${viewMode === 'day' ? 'btn-primary' : 'btn-outline'}`}
-            onClick={() => setViewMode('day')}
-          >
-            <Layers size={11} /> 曜日別
-          </button>
-          <button
-            className={`btn btn-xs ${viewMode === 'category' ? 'btn-primary' : 'btn-outline'}`}
-            onClick={() => setViewMode('category')}
-          >
-            <Package size={11} /> カテゴリ別
-          </button>
-          {checkedCount > 0 && (
-            <button className="btn btn-xs btn-ghost" onClick={clearChecked} style={{ color: 'var(--color-danger)' }}>
-              リセット
-            </button>
-          )}
-          <button className="btn btn-xs btn-outline" onClick={handleCopy}>
-            <Download size={11} /> コピー
-          </button>
-        </div>
+        <span className="badge badge-green" style={{ marginLeft: 'auto' }}>
+          {checkedCount} / {totalItems} 完了
+        </span>
+        <button className="btn btn-soft btn-sm" onClick={handleCopy}>
+          <Copy size={15} /> コピー
+        </button>
       </div>
 
-      {/* Progress */}
-      {totalItems > 0 && (
-        <div style={{ height: '3px', background: 'var(--border-color)', flexShrink: 0 }}>
-          <div style={{
-            height: '100%',
-            width: `${(checkedCount / totalItems) * 100}%`,
-            background: 'linear-gradient(90deg, var(--color-success), #34d399)',
-            transition: 'width 0.4s ease'
-          }} />
-        </div>
-      )}
-
-      {/* Content */}
-      <div style={{ flex: 1, overflowY: 'auto', padding: '16px 20px' }}>
-        {activeDays.length === 0 ? (
-          <div style={{ textAlign: 'center', color: 'var(--text-dim)', padding: '60px 20px', fontFamily: 'var(--font-mono)', fontSize: '13px' }}>
-            <div>// 献立が設定されていません</div>
-            <div>// パイプラインにレシピを追加してください</div>
-          </div>
-        ) : viewMode === 'day' ? (
-          <DayView
-            activeDays={activeDays}
-            menu={menu}
-            ingredientsByDay={ingredientsByDay}
-            checkedIngredients={checkedIngredients}
-            setCheckedIngredients={setCheckedIngredients}
-          />
-        ) : (
-          <CategoryView
-            byCategory={byCategory}
-            checkedIngredients={checkedIngredients}
-            setCheckedIngredients={setCheckedIngredients}
-          />
-        )}
+      {/* 進捗 */}
+      <div className={`progress${checkedCount === totalItems ? ' done' : ''}`} style={{ marginBottom: 18 }}>
+        <span style={{ width: `${totalItems ? (checkedCount / totalItems) * 100 : 0}%` }} />
       </div>
-    </div>
-  );
-}
 
-function DayView({ activeDays, menu, ingredientsByDay, checkedIngredients, setCheckedIngredients }) {
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-      {activeDays.map(day => {
-        const r = menu[day];
-        const items = ingredientsByDay[day] || [];
-        const dayChecked = items.filter(ing => checkedIngredients[`${day}_${ing.name}`.replace(/\s+/g, '_')]).length;
-        return (
-          <div key={day} className="glass-panel" style={{ borderRadius: 'var(--radius-md)', overflow: 'hidden' }}>
-            <div style={{
-              padding: '10px 16px',
-              background: 'var(--bg-panel)',
-              borderBottom: '1px solid var(--border-color)',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center'
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span className="badge badge-info">{DAY_SHORT[day]}</span>
-                <span style={{ fontWeight: '600', fontSize: '13px' }}>{r.name}</span>
+      {mode === 'day'
+        ? activeDays.map(day => {
+            const items = byDay[day] || [];
+            const done = items.filter(ing => checkedIngredients[ingKey(day, ing.name)]).length;
+            const cat = catMeta(menu[day].category);
+            return (
+              <div key={day} className="card" style={{ marginBottom: 14, overflow: 'hidden' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '12px 14px', background: 'var(--surface-2)' }}>
+                  <span className="badge" style={{ background: `${cat.color}1a`, color: cat.color }}>{DAY_SHORT[day]}</span>
+                  <span style={{ fontWeight: 700, fontSize: 14, flex: 1, minWidth: 0 }}>{menu[day].name}</span>
+                  <span className="muted" style={{ fontSize: 12 }}>{done}/{items.length}</span>
+                </div>
+                <div style={{ padding: '2px 14px' }}>
+                  {items.map((ing, i) => (
+                    <CheckRow key={i} ing={ing} checked={!!checkedIngredients[ingKey(day, ing.name)]} onToggle={() => toggle(ingKey(day, ing.name))} />
+                  ))}
+                </div>
               </div>
-              <span style={{ fontSize: '11px', color: 'var(--text-dim)' }}>{dayChecked}/{items.length}</span>
-            </div>
-            <div style={{ padding: '10px 16px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              {items.map((ing, idx) => {
-                const key = `${day}_${ing.name}`.replace(/\s+/g, '_');
-                const checked = !!checkedIngredients[key];
-                return (
-                  <label key={idx} style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}>
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={e => setCheckedIngredients(prev => ({ ...prev, [key]: e.target.checked }))}
+            );
+          })
+        : [
+            ...ING_CAT_ORDER.filter(c => byCategory[c]),
+            ...Object.keys(byCategory).filter(c => !ING_CAT_ORDER.includes(c)),
+          ].map(c => {
+            const items = byCategory[c] || [];
+            const m = ingCatMeta(c);
+            return (
+              <div key={c} className="card" style={{ marginBottom: 14, overflow: 'hidden' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '12px 14px', background: 'var(--surface-2)' }}>
+                  <span style={{ fontWeight: 700, fontSize: 14, flex: 1 }}>{m.emoji} {m.label}</span>
+                  <span className="muted" style={{ fontSize: 12 }}>{items.length}品</span>
+                </div>
+                <div style={{ padding: '2px 14px' }}>
+                  {items.map((ing, i) => (
+                    <CheckRow
+                      key={i}
+                      ing={ing}
+                      showDay
+                      checked={!!checkedIngredients[ingKey(ing.day, ing.name)]}
+                      onToggle={() => toggle(ingKey(ing.day, ing.name))}
                     />
-                    <span style={{
-                      fontSize: '13px',
-                      color: checked ? 'var(--text-dim)' : 'var(--text-main)',
-                      textDecoration: checked ? 'line-through' : 'none',
-                      flex: 1,
-                      transition: 'all 0.15s'
-                    }}>
-                      {ing.name}
-                    </span>
-                    <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
-                      {ing.amount}
-                    </span>
-                    {checked && <Check size={12} color="var(--color-success)" />}
-                  </label>
-                );
-              })}
-            </div>
-          </div>
-        );
-      })}
+                  ))}
+                </div>
+              </div>
+            );
+          })}
     </div>
   );
 }
 
-function CategoryView({ byCategory, checkedIngredients, setCheckedIngredients }) {
-  const orderedCats = [
-    ...CAT_ORDER.filter(c => byCategory[c]),
-    ...Object.keys(byCategory).filter(c => !CAT_ORDER.includes(c))
-  ];
-
+function CheckRow({ ing, checked, onToggle, showDay }) {
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-      {orderedCats.map(cat => {
-        const items = byCategory[cat] || [];
-        return (
-          <div key={cat} className="glass-panel" style={{ borderRadius: 'var(--radius-md)', overflow: 'hidden' }}>
-            <div style={{
-              padding: '10px 16px',
-              background: 'var(--bg-panel)',
-              borderBottom: '1px solid var(--border-color)',
-              fontWeight: '600',
-              fontSize: '13px',
-              display: 'flex',
-              justifyContent: 'space-between'
-            }}>
-              <span>{CAT_LABEL[cat] || `📦 ${cat}`}</span>
-              <span style={{ fontSize: '11px', color: 'var(--text-dim)' }}>{items.length}品</span>
-            </div>
-            <div style={{ padding: '10px 16px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              {items.map((ing, idx) => {
-                const key = `${ing.day}_${ing.name}`.replace(/\s+/g, '_');
-                const checked = !!checkedIngredients[key];
-                return (
-                  <label key={idx} style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}>
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={e => setCheckedIngredients(prev => ({ ...prev, [key]: e.target.checked }))}
-                    />
-                    <span style={{
-                      fontSize: '13px',
-                      color: checked ? 'var(--text-dim)' : 'var(--text-main)',
-                      textDecoration: checked ? 'line-through' : 'none',
-                      flex: 1,
-                      transition: 'all 0.15s'
-                    }}>
-                      {ing.name}
-                    </span>
-                    <span style={{ fontSize: '10px', color: 'var(--text-dim)' }}>{DAY_SHORT[ing.day]}</span>
-                    <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
-                      {ing.amount}
-                    </span>
-                    {checked && <Check size={12} color="var(--color-success)" />}
-                  </label>
-                );
-              })}
-            </div>
-          </div>
-        );
-      })}
+    <div className={`check-item${checked ? ' on' : ''}`} onClick={onToggle}>
+      <span className="check-box">{checked && <Check size={16} />}</span>
+      <span className="check-name">{ing.name}</span>
+      {showDay && <span className="badge" style={{ fontSize: 11, padding: '2px 8px' }}>{DAY_SHORT[ing.day]}</span>}
+      <span className="check-amount">{ing.amount}</span>
     </div>
   );
 }

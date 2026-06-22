@@ -1,182 +1,117 @@
 import { useMemo, useState } from 'react';
-import { motion } from 'framer-motion';
-import { X, Search, Filter, Clock, Flame, ChefHat } from 'lucide-react';
+import { X, Search, Clock, Flame } from 'lucide-react';
+import { DAY_LABELS, CATEGORIES, catMeta } from '../lib/meal';
 
-const CAT_LABELS = {
-  fish: '🐟 魚料理', pork: '🐷 豚肉料理',
-  chicken: '🐔 鶏肉料理', beef: '🥩 牛肉料理', tofu_egg: '🥚 豆腐・卵'
-};
-const CAT_KEYS = ['all', 'fish', 'pork', 'chicken', 'beef', 'tofu_egg'];
-const CAT_FILTER_LABELS = { all: 'すべて', fish: '🐟 魚', pork: '🐷 豚', chicken: '🐔 鶏', beef: '🥩 牛', tofu_egg: '🥚 卵豆腐' };
+const CAT_FILTERS = [
+  { key: 'all', label: 'すべて' },
+  ...Object.entries(CATEGORIES).map(([key, m]) => ({ key, label: `${m.emoji} ${m.label.replace('料理', '')}` })),
+];
 
-const DAY_NAMES = {
-  mon: '月曜日', tue: '火曜日', wed: '水曜日',
-  thu: '木曜日', fri: '金曜日', sat: '土曜日', sun: '日曜日'
-};
+const SORTS = [
+  { key: 'name', label: '名前順' },
+  { key: 'cal',  label: 'カロリー順' },
+  { key: 'time', label: '時間が短い順' },
+];
 
 export default function RecipePicker({ isOpen, onClose, day, recipes, currentRecipeId, onSelect }) {
-  const [query, setQuery]     = useState('');
-  const [catFilter, setCat]   = useState('all');
-  const [sortBy, setSort]     = useState('name');
+  const [query, setQuery]   = useState('');
+  const [filter, setFilter] = useState('all');
+  const [sort, setSort]     = useState('name');
 
-  const filtered = useMemo(() => {
-    let list = recipes;
-    if (catFilter !== 'all') list = list.filter(r => r.category === catFilter);
+  const list = useMemo(() => {
+    let r = recipes;
+    if (filter !== 'all') r = r.filter(x => x.category === filter);
     if (query.trim()) {
       const q = query.trim().toLowerCase();
-      list = list.filter(r => r.name.toLowerCase().includes(q) || (r.description || '').toLowerCase().includes(q));
+      r = r.filter(x => x.name.toLowerCase().includes(q) || (x.description || '').toLowerCase().includes(q));
     }
-    if (sortBy === 'name') list = [...list].sort((a, b) => a.name.localeCompare(b.name, 'ja'));
-    if (sortBy === 'cal')  list = [...list].sort((a, b) => a.nutrition.calories - b.nutrition.calories);
-    if (sortBy === 'time') list = [...list].sort((a, b) => a.cookingTime - b.cookingTime);
-    return list;
-  }, [recipes, query, catFilter, sortBy]);
+    r = [...r];
+    if (sort === 'name') r.sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+    if (sort === 'cal')  r.sort((a, b) => a.nutrition.calories - b.nutrition.calories);
+    if (sort === 'time') r.sort((a, b) => a.cookingTime - b.cookingTime);
+    return r;
+  }, [recipes, query, filter, sort]);
 
   if (!isOpen) return null;
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <motion.div
-        className="modal-container"
-        style={{ maxWidth: '680px' }}
-        initial={{ scale: 0.92, opacity: 0, y: 12 }}
-        animate={{ scale: 1, opacity: 1, y: 0 }}
-        exit={{ scale: 0.92, opacity: 0 }}
-        transition={{ duration: 0.2 }}
-        onClick={e => e.stopPropagation()}
-      >
-        <div className="modal-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <Search size={18} color="var(--color-info)" />
-            <div>
-              <h2 style={{ fontSize: '16px', fontWeight: '700' }}>レシピを選択</h2>
-              <p style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '1px' }}>
-                <span style={{ color: 'var(--color-info)' }}>{DAY_NAMES[day]}</span> のレシピを選択
-              </p>
-            </div>
+    <div className="overlay" onClick={onClose}>
+      <div className="sheet" onClick={e => e.stopPropagation()}>
+        <div className="sheet-head">
+          <div style={{ flex: 1 }}>
+            <h2>レシピを選ぶ</h2>
+            {day && <div className="sub">{DAY_LABELS[day]} の献立</div>}
           </div>
-          <button className="btn btn-ghost btn-sm" onClick={onClose}><X size={18} /></button>
+          <button className="close-btn" onClick={onClose}><X size={20} /></button>
         </div>
 
-        {/* Search + Filters */}
-        <div style={{
-          padding: '14px 20px',
-          borderBottom: '1px solid var(--border-color)',
-          background: 'var(--bg-panel)',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '10px'
-        }}>
-          <div className="search-wrap">
-            <Search size={14} className="search-icon" />
+        {/* 検索＆フィルター */}
+        <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 11 }}>
+          <div className="search">
+            <Search size={16} className="ico" />
             <input
-              className="search-input"
               type="text"
-              placeholder="レシピ名・説明文で検索..."
+              placeholder="料理名で検索…"
               value={query}
               onChange={e => setQuery(e.target.value)}
               autoFocus
             />
           </div>
-          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-            {/* Category filter */}
-            <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
-              {CAT_KEYS.map(cat => (
-                <button
-                  key={cat}
-                  onClick={() => setCat(cat)}
-                  className={`btn btn-xs ${catFilter === cat ? 'btn-primary' : 'btn-outline'}`}
-                >
-                  {CAT_FILTER_LABELS[cat]}
-                </button>
-              ))}
-            </div>
-            <div style={{ marginLeft: 'auto', display: 'flex', gap: '5px', alignItems: 'center' }}>
-              <Filter size={12} color="var(--text-muted)" />
-              <select
-                value={sortBy}
-                onChange={e => setSort(e.target.value)}
-                style={{
-                  background: 'var(--bg-surface)', border: '1px solid var(--border-color)',
-                  color: 'var(--text-main)', borderRadius: '6px', padding: '3px 6px', fontSize: '11px'
-                }}
+          <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 2 }}>
+            {CAT_FILTERS.map(f => (
+              <button
+                key={f.key}
+                className={`btn btn-xs ${filter === f.key ? 'btn-primary' : 'btn-soft'}`}
+                onClick={() => setFilter(f.key)}
+                style={{ flexShrink: 0 }}
               >
-                <option value="name">名前順</option>
-                <option value="cal">カロリー順</option>
-                <option value="time">調理時間順</option>
-              </select>
-            </div>
+                {f.label}
+              </button>
+            ))}
           </div>
-          <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-            {filtered.length} 件 / 全 {recipes.length} レシピ
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span className="muted" style={{ fontSize: 12, flex: 1 }}>{list.length}件のレシピ</span>
+            <select className="input" style={{ width: 'auto', padding: '6px 10px', fontSize: 13 }} value={sort} onChange={e => setSort(e.target.value)}>
+              {SORTS.map(s => <option key={s.key} value={s.key}>{s.label}</option>)}
+            </select>
           </div>
         </div>
 
-        <div className="modal-body" style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          {filtered.length === 0 && (
-            <div style={{ textAlign: 'center', color: 'var(--text-dim)', padding: '40px', fontFamily: 'var(--font-mono)', fontSize: '13px' }}>
-              <div>// 検索結果がありません</div>
-              <div>// フィルターを変更してください</div>
+        <div className="sheet-body">
+          {list.length === 0 ? (
+            <div className="empty-state">
+              <div className="big">🔍</div>
+              <div className="ttl">見つかりませんでした</div>
+              <div className="desc">検索ワードやカテゴリを変えてみてください</div>
             </div>
-          )}
-          {filtered.map((recipe, idx) => {
-            const isCurrent = recipe.id === currentRecipeId;
-            return (
-              <motion.div
-                key={recipe.id}
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: idx * 0.02 }}
-                onClick={() => { if (!isCurrent) onSelect(recipe.id); }}
-                className="glass-panel glass-hover"
-                style={{
-                  padding: '14px 16px',
-                  borderRadius: 'var(--radius-md)',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  cursor: isCurrent ? 'default' : 'pointer',
-                  border: `1px solid ${isCurrent ? 'var(--color-success)' : 'var(--border-color)'}`,
-                  background: isCurrent ? 'rgba(16,185,129,0.06)' : undefined,
-                  gap: '12px'
-                }}
-              >
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px', flexWrap: 'wrap' }}>
-                    <span style={{ fontWeight: '600', fontSize: '14px' }}>{recipe.name}</span>
-                    {isCurrent && <span className="badge badge-success">選択中</span>}
-                    <span className={`tag tag-${recipe.category}`}>{CAT_LABELS[recipe.category] || recipe.category}</span>
-                  </div>
-                  {recipe.description && (
-                    <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '6px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {recipe.description}
+          ) : (
+            list.map(recipe => {
+              const isCurrent = recipe.id === currentRecipeId;
+              const cat = catMeta(recipe.category);
+              return (
+                <div
+                  key={recipe.id}
+                  className={`pick-item${isCurrent ? ' current' : ''}`}
+                  onClick={() => { if (!isCurrent) onSelect(recipe.id); }}
+                >
+                  <span className="pick-emoji">{cat.emoji}</span>
+                  <div className="pick-body">
+                    <div className="pick-name">
+                      {recipe.name}
+                      {isCurrent && <span className="badge badge-green" style={{ marginLeft: 7, fontSize: 11 }}>選択中</span>}
                     </div>
-                  )}
-                  <div style={{ display: 'flex', gap: '12px', fontSize: '11px', color: 'var(--text-dim)' }}>
-                    <span style={{ display: 'flex', alignItems: 'center', gap: '3px' }}>
-                      <Clock size={10} /> {recipe.cookingTime}分
-                    </span>
-                    <span style={{ display: 'flex', alignItems: 'center', gap: '3px' }}>
-                      <Flame size={10} /> {recipe.nutrition.calories} kcal
-                    </span>
-                    <span style={{ display: 'flex', alignItems: 'center', gap: '3px' }}>
-                      <ChefHat size={10} /> P:{recipe.nutrition.protein}g
-                    </span>
+                    <div className="pick-meta">
+                      <span><Clock size={12} style={{ verticalAlign: -2 }} /> {recipe.cookingTime}分</span>
+                      <span><Flame size={12} style={{ verticalAlign: -2 }} /> {recipe.nutrition.calories}kcal</span>
+                      <span style={{ color: cat.color, fontWeight: 700 }}>{cat.label}</span>
+                    </div>
                   </div>
                 </div>
-                <button
-                  className={`btn btn-sm ${isCurrent ? 'btn-ghost' : 'btn-primary'}`}
-                  disabled={isCurrent}
-                  onClick={(e) => { e.stopPropagation(); if (!isCurrent) onSelect(recipe.id); }}
-                  style={{ flexShrink: 0 }}
-                >
-                  {isCurrent ? '選択中' : '選択'}
-                </button>
-              </motion.div>
-            );
-          })}
+              );
+            })
+          )}
         </div>
-      </motion.div>
+      </div>
     </div>
   );
 }
